@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Consent demo — GDPR Art. 7</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font: 15px/1.5 -apple-system, system-ui, sans-serif; max-width: 560px; margin: 4em auto; padding: 0 1em; color: #222; }
+    h1 { font-size: 1.4em; }
+    .panel { border: 1px solid #ddd; border-radius: 6px; padding: 1.2em; margin-top: 1.5em; }
+    .row { margin: 0.4em 0; }
+    button { padding: 0.5em 1em; border: 1px solid #999; border-radius: 4px; background: #f4f4f4; cursor: pointer; }
+    button.primary { background: #1a6; color: white; border-color: #185; }
+    button.danger  { background: #fff; color: #a33; border-color: #d99; }
+    pre { background: #f8f8f8; padding: 0.6em; border-radius: 4px; font-size: 13px; overflow-x: auto; }
+    .small { color: #666; font-size: 13px; }
+  </style>
+</head>
+<body>
+
+<h1>Consent demo</h1>
+<p class="small">
+  This is a minimal demo of how a consent UI talks to the n8n
+  <code>/consent/log</code> webhook. Replace the inline JS with your own
+  banner of choice (Cookiebot, OneTrust, custom) — the HTTP contract is the
+  same.
+</p>
+
+<div class="panel">
+  <p>Choose what you consent to. You can withdraw at any time.</p>
+  <div class="row"><label><input type="checkbox" id="opt-analytics" checked> Analytics cookies</label></div>
+  <div class="row"><label><input type="checkbox" id="opt-marketing"> Marketing emails</label></div>
+  <div class="row"><label><input type="checkbox" id="opt-thirdparty"> Sharing with third-party partners</label></div>
+  <div class="row" style="margin-top: 1.2em">
+    <button class="primary" id="btn-consent">Save consent</button>
+    <button class="danger"  id="btn-withdraw">Withdraw all consent</button>
+  </div>
+</div>
+
+<div class="panel">
+  <strong>Response</strong>
+  <pre id="response">(no request yet)</pre>
+</div>
+
+<script>
+  // ───────────────────────────────────────────────────────────────────
+  // Configuration — replace with your own values
+  // ───────────────────────────────────────────────────────────────────
+  const N8N_BASE      = 'https://n8n.example.com/webhook';     // your n8n public URL
+  const POLICY_VER    = 'privacy-v1.0-2026-05-20';
+  const UI_LOCALE     = (navigator.language || 'en-US');
+
+  // In a real app, subject_id = sha256(lowercased_email + monthly_salt)
+  // computed server-side or in a worker. For demo we use a fake hashed value.
+  const SUBJECT_ID    = 'demo-subject-' + (localStorage.getItem('demo_subject') || (() => {
+      const v = crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      localStorage.setItem('demo_subject', v);
+      return v;
+  })());
+
+  // Last event uuid (needed for withdrawal). In production: fetch from
+  // /consent/export?subject_id=... on page load.
+  let lastEventUuid = localStorage.getItem('last_event_uuid') || null;
+
+  // ───────────────────────────────────────────────────────────────────
+  // Wire up buttons
+  // ───────────────────────────────────────────────────────────────────
+  document.getElementById('btn-consent').addEventListener('click', async () => {
+    const scopes = [];
+    if (document.getElementById('opt-analytics').checked)  scopes.push('analytics_cookies');
+    if (document.getElementById('opt-marketing').checked)  scopes.push('marketing_emails');
+    if (document.getElementById('opt-thirdparty').checked) scopes.push('third_party_sharing');
+
+    const body = {
+      subject_id:     SUBJECT_ID,
+      occurred_at:    new Date().toISOString(),
+      lawful_basis:   'consent',
+      purposes:       ['service_improvement', 'communication'],
+      scopes:         scopes,
+      policy_version: POLICY_VER,
+      ui_locale:      UI_LOCALE,
+    };
+
+    const r = await postEvent(body);
+    if (r && r.event_uuid) {
+      lastEventUuid = r.event_uuid;
+      localStorage.setItem('last_event_uuid', r.event_uuid);
+    }
+  });
+
+  document.getElementById('btn-withdraw').addEventListener('click', async () => {
+    if (!lastEventUuid) {
+      render({ error: 'no prior consent event to withdraw — grant consent first' });
+      return;
+    }
+    const body = {
+      subject_id:     SUBJECT_ID,
+      occurred_at:    new Date().toISOString(),
+      lawful_basis:   'withdrawal',
+      purposes:       [],
+      scopes:         [],
+      policy_version: POLICY_VER,
+      ui_locale:      UI_LOCALE,
+      withdrawal_of:  lastEventUuid,
+    };
+    await postEvent(body);
+  });
+
+  async function postEvent(body) {
+    try {
+      const res = await fetch(N8N_BASE + '/consent/log', {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify(body),
+      });
+      const data = await res.json();
+      render({ status: res.status, request: body, response: data });
+      return data;
+    } catch (e) {
+      render({ error: String(e) });
+      return null;
+    }
+  }
+
+  function render(obj) {
+    document.getElementById('response').textContent = JSON.stringify(obj, null, 2);
+  }
+</script>
+
+</body>
+</html>

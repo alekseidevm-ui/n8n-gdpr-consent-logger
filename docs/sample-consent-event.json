@@ -1,0 +1,15 @@
+{
+  "subject_id": "a3f1b9c8e2d4...truncated-sha256-hex",
+  "occurred_at": "2026-05-20T10:14:32.000Z",
+  "lawful_basis": "consent",
+  "purposes": [
+    "service_improvement",
+    "communication"
+  ],
+  "scopes": [
+    "analytics_cookies",
+    "marketing_emails"
+  ],
+  "policy_version": "privacy-v1.0-2026-05-20",
+  "ui_locale": "lv-LV"
+}
